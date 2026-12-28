@@ -27,6 +27,7 @@ from unicodedata import category as unicode_category
 
 from app.core.config import AppConfig
 from app.core.exceptions import AppError
+from app.core.text import body_quality
 from app.models.embedding.base import EmbeddingProvider
 from app.models.enums import RetrievalChannel
 from app.repositories.interfaces import (
@@ -269,6 +270,10 @@ class RetrievalService:
             # 原文完整包含问题：强相关信号，给少量加成但不超过 1.0
             if query.strip() and query.strip() in content:
                 score += 0.1
+            # 正文度惩罚：PPT 目录页/动画叠字页没有一句完整话，
+            # 但关键词密度极高，不压下去就会「答非所问且全是碎片」
+            if body_quality(content) < 0.25:
+                score *= 0.6
             score = min(1.0, max(0.0, score))
             cand.score = round(score, 4)
             scored.append((score, cand))

@@ -25,6 +25,7 @@ from typing import Any
 from app.core.config import AppConfig
 from app.core.exceptions import AppError, GenerationTimeoutError, UpstreamError
 from app.core.logging import get_logger
+from app.core.text import best_sentence, dedupe_repeated_lines
 from app.models.enums import AnswerDecision, MessageStatus
 from app.models.llm.base import ChatMessage, LLMProvider
 from app.models.orm.citation import Citation
@@ -240,6 +241,9 @@ class GenerationService:
         for position in order_by_first_seen:
             cand = index_to_candidate[position]
             document = documents.get(int(cand.document_id))
+            # 引用原文要给人看：先压掉 PPT 动画叠字，再截断。
+            # 注意 quote 因此不再等于 chunk 原文前缀，校验改由 _locatable 的窗口比对负责。
+            quote = _clip(dedupe_repeated_lines((cand.content or "").strip()), _QUOTE_MAX)
             entities.append(
                 Citation(
                     message_id=message_id,
@@ -248,7 +252,7 @@ class GenerationService:
                     document_id=int(cand.document_id),
                     rank_no=rank_map[position],
                     score=float(getattr(cand, "score", 0.0) or 0.0),
-                    quote=_clip((cand.content or "").strip(), _QUOTE_MAX),
+                    quote=quote,
                     page_no=cand.page_no,
                     anchor=cand.anchor,
                 )
@@ -262,7 +266,7 @@ class GenerationService:
                     unit_name=None,  # 单元名由接口层按需补，避免这里多一次联表
                     page_no=cand.page_no,
                     anchor=cand.anchor,
-                    quote=_clip((cand.content or "").strip(), _QUOTE_MAX),
+                    quote=quote,
                     score=float(getattr(cand, "score", 0.0) or 0.0),
                 )
             )
@@ -444,17 +448,37 @@ def _first_seen_order(text: str, positions: list[int]) -> list[int]:
 
 
 def _locatable(payload: CitationPayload, chunk: Any) -> bool:
-    """判断一条引用能否定位到真实片段：anchor 一致 + quote 能在原文里找到。"""
+    """判断一条引用能否定位到真实片段：anchor 一致 + quote 确实出自该片段。
+
+    为什么不再用「quote 前 40 字 in chunk.content」：
+        引用原文入库前做了去重复清洗（压掉 PPT 动画叠字），
+        它已经不等于 chunk 原文的前缀，再用前缀比对会把正常引用全部判无效。
+    现在的口径是窗口覆盖率：
+        把 quote 切成连续 12 字窗口，≥60% 能在 chunk 原文里找到，就算出自该片段；
+        同时 anchor 必须完全一致（课件重解析后锚点变了，说明原文已不在原位）。
+    """
     chunk_anchor = getattr(chunk, "anchor", None)
     if payload.anchor and chunk_anchor and payload.anchor != chunk_anchor:
         # 课件重解析后锚点变了：说明这段原文已不在原位，引用作废
         return False
     quote = (payload.quote or "").strip()
-    content = getattr(chunk, "content", "") or ""
-    if quote and quote[:40] not in content:
-        # 只比对前 40 字：quote 入库时被截断到 500 字，尾部可能不完整
+    if not quote:
         return False
-    return True
+    content = getattr(chunk, "content", "") or ""
+    if not content:
+        return False
+    # 口径必须与写入端一致：quote 是「切片原文经过去重复清洗后的前 500 字」，
+    # 所以这里先把 chunk 原文做同样的清洗，再判断包含关系，否则会因清洗顺序不同全部误杀。
+    normalized_quote = re.sub(r"\s+", "", quote)
+    normalized_content = re.sub(r"\s+", "", dedupe_repeated_lines(content))
+    if normalized_quote in normalized_content:
+        return True
+    # 兜底：清洗实现将来若有调整，仍用 12 字窗口覆盖率确认来源（不要求连续）
+    if len(normalized_quote) <= 12:
+        return False
+    windows = [normalized_quote[i : i + 12] for i in range(0, len(normalized_quote) - 11, 12)]
+    hits = sum(1 for window in windows if window in normalized_content)
+    return hits / len(windows) >= 0.6
 
 
 def _first_sentence(text: str, limit: int) -> str:

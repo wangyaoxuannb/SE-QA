@@ -19,10 +19,18 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 
+from app.core.text import best_sentence, dedupe_repeated_lines
 from app.models.llm.base import ChatMessage, LLMProvider, LLMResult
 
 # 片段标记：[c1] / [c12]
-_FRAGMENT = re.compile(r"^\[c(\d+)\]\s*(.+)$", re.MULTILINE)
+# 注意：提示词里的片段是「头部一行 + 正文多行」：
+#     [c1] 文档3 · 第12页
+#     软件测试是为了发现错误而执行程序的过程……
+# 所以不能用 `^\[c\d+\]\s*(.+)$` 只抓一行——那只会读到「文档3 · 第12页」这个头部，
+# 正文一个字都读不到（历史 bug，2026-12-29 修复）。这里改为按 [cN] 切块。
+_FRAGMENT_HEAD = re.compile(r"^\[c(\d+)\]", re.MULTILINE)
+# 片段块末尾会接上「问题：……」段落，切块时要在这里截断
+_QUESTION_CUT = re.compile(r"\n\s*(?:问题|用户问题|Question)[：:]")
 # 句末切分（中文句号/问号/叹号/分号），保留标点，避免读起来断裂
 _SENTENCE = re.compile(r"[^。！？；\n]+[。！？；]?")
 
@@ -97,17 +105,43 @@ class MockLLMProvider(LLMProvider):
         return True
 
     def _compose(self, question: str, fragments: list[tuple[int, str]], max_tokens: int) -> str:
-        """按六段结构拼装回答，引用写成 ${cN} 占位符。"""
-        # 取第一个片段作「定义」主体，其余片段补「原文引用」
-        primary_index, primary_text = fragments[0]
-        first_sentence = _first_sentence(primary_text, self._max_sentence_chars)
-        citations = "".join(f"${{c{index}}}" for index, _ in fragments[:3])
+        """按六段结构拼装回答，引用写成 ${cN} 占位符。
+
+        片段先过两遍处理再摘句：
+            1) dedupe_repeated_lines 压掉 PPT 动画叠字（同一页几十行重复残片）；
+            2) best_sentence 选一句像话的、且与问题关键词重合最多的句子。
+        不做这两步的话，「定义」段会变成复读机。
+        """
+        cleaned = [(index, dedupe_repeated_lines(text)) for index, text in fragments]
+        cleaned = [(index, text) for index, text in cleaned if text]
+        if not cleaned:
+            return "材料片段清洗后为空，暂不作答。"
+
+        # 片段顺序不等于「可读性顺序」：检索第一名的可能是目录页碎片。
+        # 按「能摘出的句子长度」排序，让正文片段来当「定义」与「原文引用」。
+        ranked = sorted(
+            (
+                (len(best_sentence(text, self._max_sentence_chars, question)), index, text)
+                for index, text in cleaned
+            ),
+            reverse=True,
+        )
+        ordered = [(index, text) for _, index, text in ranked]
+        primary_index, primary_text = ordered[0]
+        first_sentence = best_sentence(primary_text, self._max_sentence_chars, question)
+        citations = "".join(f"${{c{index}}}" for index, _ in ordered[:3])
 
         sections = [
             ("定义", f"{first_sentence or primary_text[:60]}${{c{primary_index}}}"),
-            ("原文引用", "；".join(f"{_first_sentence(text, self._max_sentence_chars)}${{c{index}}}" for index, text in fragments[:3])),
+            (
+                "原文引用",
+                "；".join(
+                    f"{best_sentence(text, self._max_sentence_chars, question)}${{c{index}}}"
+                    for index, text in ordered[:3]
+                ),
+            ),
             ("通俗解释", f"用大白话说，这条知识点解决的是「{question or '该主题'}」相关的概念界定问题，注意它与相邻概念的边界。"),
-            ("示例", f"结合课件示例：{_first_sentence(fragments[-1][1], self._max_sentence_chars)}${{c{fragments[-1][0]}}}"),
+            ("示例", f"结合课件示例：{best_sentence(ordered[-1][1], self._max_sentence_chars, question)}${{c{ordered[-1][0]}}}"),
             ("易错点", "常见混淆是把相近术语当同义词使用；答题时先给出定义再展开，避免只写结论。"),
             ("延伸阅读", f"可回看课件对应章节，重点看与本题相关的 {citations} 处原文。"),
         ]
@@ -127,13 +161,20 @@ def _last_user_content(messages: list[ChatMessage]) -> str:
 
 
 def _parse_fragments(prompt: str) -> list[tuple[int, str]]:
-    """从提示词里抽出 `[cN] 片段` 列表。"""
+    """按 `[cN]` 切块，抽出每个片段的**完整正文**（头部一行 + 后面所有行）。
+
+    :return: [(片段编号, 正文)]，按编号升序
+    """
+    text = prompt or ""
+    marks = list(_FRAGMENT_HEAD.finditer(text))
     fragments: list[tuple[int, str]] = []
-    for match in _FRAGMENT.finditer(prompt or ""):
-        index = int(match.group(1))
-        body = match.group(2).strip()
+    for order, mark in enumerate(marks):
+        start = mark.end()
+        # 本块的结束位置 = 下一个 [cN] 的开始；最后一块到文末
+        end = marks[order + 1].start() if order + 1 < len(marks) else len(text)
+        body = _QUESTION_CUT.split(text[start:end])[0].strip()
         if body:
-            fragments.append((index, body))
+            fragments.append((int(mark.group(1)), body))
     # 按 cN 数字升序，保证 ${c1} 对应第一个片段，装配阶段才能核对得上
     fragments.sort(key=lambda item: item[0])
     return fragments
@@ -146,10 +187,17 @@ def _parse_question(prompt: str) -> str:
 
 
 def _first_sentence(text: str, limit: int) -> str:
-    """取首句并截断到 limit 字符。"""
+    """取正文里第一句「像话的」句子并截断到 limit 字符。
+
+    PDF 抽取常在段落开头留下页眉残片（如「第 5 章」「3/42」），
+    直接取首句会把这些噪声当成正文，所以跳过短于 12 字的句子。
+    """
     cleaned = re.sub(r"\s+", " ", (text or "").strip())
     if not cleaned:
         return ""
-    match = _SENTENCE.search(cleaned)
-    sentence = match.group(0).strip() if match else cleaned
-    return sentence[:limit]
+    sentences = [item.strip() for item in _SENTENCE.findall(cleaned) if item.strip()]
+    for sentence in sentences:
+        if len(sentence) >= 12:
+            return sentence[:limit]
+    # 整段都是短句（标题页）：退回第一句，聊胜于无
+    return (sentences[0] if sentences else cleaned)[:limit]
