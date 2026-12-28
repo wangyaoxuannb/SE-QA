@@ -213,6 +213,43 @@ $env:SEQA_PORT=8010; python run.py
 | 图谱 | `GET /kg/subgraph` `GET /kg/nodes/{id}` `GET /kg/neighbors` `POST /kg/build` |
 | 测评 | `GET /assessment/questions` `POST /assessment/submit` `GET /assessment/wrong` `GET /assessment/mastery` `GET /assessment/dashboard` |
 
+### 4.4 切换真模型（可选，会产生少量费用）
+
+默认 `mock` 是离线模板生成器（六段式，不花钱不联网），答辩保底用。想让它真的"听懂问题"，按下面三步换成云端模型：
+
+```ini
+# ① .env：填密钥（provider 已经在 openai_compatible 上）
+LLM_API_KEY=你的密钥
+```
+
+```yaml
+# ② config.yaml：改模型与端点（三者必须是同一家的）
+llm:
+  provider: "openai_compatible"
+  model: "doubao-seed-1.6"      # 火山方舟要填推理接入点 ID（ep-xxxx），不是模型显示名
+  base_url: "https://ark.cn-beijing.volces.com/api/v3"
+  timeout: 20                   # 真模型首次响应 3~10 秒，别用 6 秒
+```
+
+```powershell
+# ③ 重启服务，看 /api/v1/health 的 llm 项
+#   detail=mock-...     → 还是 mock（多半是 key 没读到）
+#   detail=模型名        → 真模型生效
+```
+
+几个可换的端点（任选一家，接口都是 OpenAI 兼容）：
+
+| 服务 | base_url | model 示例 |
+|---|---|---|
+| 火山方舟 | `https://ark.cn-beijing.volces.com/api/v3` | 推理接入点 ID `ep-xxxxxxxx` |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
+| 智谱 | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-flash`（有免费档） |
+| 本地 Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:3b`（完全免费，但 CPU 推理慢） |
+
+**费用与安全**：一次问答约 3~5k token，按国产模型价位折算单次不到 1 分钱；新账号通常有免费额度。`LLM_API_KEY` 留空时容器会**自动回退 mock 并打一条 WARNING，不会启动失败**——所以配置改坏也不会让系统起不来。想彻底回到离线状态，把 `.env` 的 `SEQA__LLM__PROVIDER=mock` 改回来重启即可。
+
+**已知局限（真模型也解决不了的部分）**：`${c1}` 引用占位符协议对 mock 是硬编码的，真模型不保证遵守；若答案没带占位符，正文里不会出现 [1][2] 角标，但右侧引用面板仍会照常列出检索到的页码。
+
 ---
 
 ## 5. 测试流程（课程演示 SOP）

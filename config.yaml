@@ -76,14 +76,15 @@ retrieval:
   dedup_iou_threshold: 0.8
 
 llm:
-  provider: "mock"                # mock（离线抽取式，答辩保底）| openai_compatible
-  model: "doubao-seed-1.6"
+  provider: "openai_compatible"  # openai_compatible=真模型（按 token 少量计费）| mock=离线模板，答辩保底
+                                  # 缺 LLM_API_KEY 时容器会自动回退 mock，不会导致启动失败
+  model: "doubao-seed-1.6"        # 火山方舟要填“推理接入点 ID”（形如 ep-2024xxxx），不是模型显示名
   base_url: "https://ark.cn-beijing.volces.com/api/v3"
-  api_key_env: "LLM_API_KEY"
+  api_key_env: "LLM_API_KEY"      # 密钥只从环境变量读，写在 .env 里
   temperature: 0.2
   max_tokens: 1024
-  max_answer_chars: 500
-  timeout: 6                      # 生成超时秒数，超时转检索摘要
+  max_answer_chars: 800           # 真模型答案比 mock 长，给到 800 字；过小会截断
+  timeout: 20                     # 真模型首次响应常要 3~10 秒，6 秒会几乎必然超时降级
 
 session:
   max_history_turns: 3            # 只带最近 3 轮上下文
