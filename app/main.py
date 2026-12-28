@@ -96,6 +96,12 @@ def register_middlewares(app: FastAPI) -> None:
         response.headers["X-Process-Time"] = str(elapsed)
         if elapsed > 1000 and request.url.path.startswith("/api"):
             logger.warning("慢请求 %s %s %dms trace=%s", request.method, request.url.path, elapsed, trace_id)
+        # 前端静态页面禁用浏览器缓存：改完 html/css/js 后刷新就能看到新界面，
+        # 否则 Chrome 的启发式缓存会继续用旧文件（表现为“点了启动脚本还是老界面”）。
+        if request.url.path.startswith("/ui"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
         return response
 
 

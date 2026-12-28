@@ -69,7 +69,7 @@ def main() -> None:
         os.environ.get("SEQA_RELOAD", "1" if getattr(config.server, "reload", True) else "0")
     ).lower() in {"1", "true", "yes"}
 
-    print(f"SE-QA 启动中 → http://{host}:{port}/docs （env={config.app.env}）")
+    print(f"SE-QA 启动中 → 网页界面 http://{host}:{port}/  |  接口文档 http://{host}:{port}/docs （env={config.app.env}）")
     # 端口被占用时 uvicorn 只会抛一句英文错误，这里先说人话
     if _port_in_use(host, port):
         print(

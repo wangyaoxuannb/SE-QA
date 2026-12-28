@@ -312,21 +312,52 @@ def _wait_then_open(host: str, port: int, url: str) -> None:
     # 超时未就绪也不阻断，用户可手动打开 url
 
 
+def _health_url(host: str, port: int) -> str:
+    """健康检查地址：用来判断占用端口的服务是不是本项目。"""
+    return f"http://{host}:{port}/api/v1/health"
+
+
+def _is_seqa_running(host: str, port: int) -> bool:
+    """占用端口的是不是 SE-QA 本体（能返回 health 就认为是）。"""
+    import urllib.error
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(_health_url(host, port), timeout=1.5) as resp:
+            return resp.status == 200
+    except (urllib.error.URLError, OSError):
+        return False
+
+
 def start_service() -> None:
-    """启动服务；端口已占用时直接打开已有服务页面。"""
+    """启动服务；端口已占用时先判断是不是本项目，再决定打开页面还是提示换端口。
+
+    注意：浏览器要打开的是**网页界面**（/ 会重定向到 /ui/index.html），
+    不是 Swagger 文档页（/docs 只作为调试入口写在提示里）。
+    """
     _print("5/5 启动服务")
     host, port = _read_server_address()
-    url = f"http://{host}:{port}/docs"
+    ui_url = f"http://{host}:{port}/"
+    docs_url = f"http://{host}:{port}/docs"
 
     if _port_open(host, port):
-        print(f"检测到端口 {port} 已有服务在运行，直接打开文档页：{url}")
-        webbrowser.open(url)
-        return
+        if _is_seqa_running(host, port):
+            print(f"检测到端口 {port} 上已有一个 SE-QA 在运行，直接打开网页界面：{ui_url}")
+            print(f"（接口调试文档在 {docs_url}；如需重启，请先关闭之前的命令行窗口）")
+            webbrowser.open(ui_url)
+            return
+        print(
+            f"端口 {port} 被别的程序占用了（不是 SE-QA）。\n"
+            "处理办法：① 关掉占用该端口的程序；或 ② 换端口启动后重新双击本文件：\n"
+            "  CMD:  set SEQA_PORT=8010 && 启动系统.bat\n"
+        )
+        raise SystemExit(1)
 
-    print(f"服务启动中，完成后将自动打开：{url}")
+    print(f"服务启动中，完成后将自动打开网页界面：{ui_url}")
+    print(f"接口文档（调试用）：{docs_url}")
     print("（关闭本窗口即停止服务）\n")
 
-    threading.Thread(target=_wait_then_open, args=(host, port, url), daemon=True).start()
+    threading.Thread(target=_wait_then_open, args=(host, port, ui_url), daemon=True).start()
     result = subprocess.run([sys.executable, "run.py"], cwd=ROOT)
     raise SystemExit(result.returncode)
 
