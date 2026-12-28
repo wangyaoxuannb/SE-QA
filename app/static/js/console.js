@@ -30,7 +30,7 @@
     { key: "sessions", label: "历史会话", ico: "🗂" },
     { key: "quiz", label: "在线测评", ico: "📝" },
     { key: "dashboard", label: "学情看板", ico: "📊" },
-    { key: "documents", label: "我的文档", ico: "📁", need: "teacher" },
+    { key: "documents", label: "课件资料", ico: "📁" },
     { key: "review", label: "知识单元审核", ico: "✅", need: "teacher" },
     { key: "answers", label: "答卷批改", ico: "🧾", need: "teacher" },
     { key: "kg", label: "知识图谱", ico: "🕸", need: "teacher" },
@@ -42,7 +42,7 @@
     sessions: "历史会话",
     quiz: "在线测评",
     dashboard: "学情看板",
-    documents: "我的文档",
+    documents: "课件资料",
     review: "知识单元审核",
     answers: "答卷批改",
     kg: "知识图谱",
@@ -133,6 +133,48 @@
       if (e.target === mask) mask.remove();
     });
     return mask;
+  }
+
+  /**
+   * 打开/下载课件原件（GET /api/v1/documents/{id}/file）
+   * 为什么不能直接 window.open：这个接口要 Bearer token，浏览器新标签不会自带请求头，
+   * 所以先用 fetch 带 token 取回二进制，再转成 blob URL 打开。
+   */
+  async function openOriginal(documentId, pageNo, download) {
+    try {
+      // download 时带 source=true：PPT 类文档优先下原件（.pptx），没有原件时后端自动退回 PDF
+      const resp = await fetch(
+        `/api/v1/documents/${documentId}/file${download ? "?download=true&source=true" : ""}`,
+        { headers: { Authorization: `Bearer ${Auth.token()}` } }
+      );
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try {
+          const j = await resp.json();
+          msg = j.detail || j.message || msg;
+        } catch (e) {
+          /* 非 JSON 错误体，保持原样 */
+        }
+        throw new Error(msg);
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      if (download) {
+        // 下载：造一个临时 <a download> 点一下，再释放
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `课件-${documentId}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        // 预览：PDF 支持 #page=N 直达引用页；其他类型浏览器会自己处理
+        window.open(url + (Number(pageNo) > 0 ? `#page=${Number(pageNo)}` : ""), "_blank");
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (err) {
+      UI.toast(err.message || "打开原文失败", "error");
+    }
   }
 
   /* ==========================================================
@@ -300,7 +342,7 @@
             api(`/citations/${a.dataset.cid}`),
             api(`/citations/${a.dataset.cid}/detail`)
           ]);
-          openModal(
+          const modal = openModal(
             "原文定位",
             `<div class="kv">
               <div><b>文档</b><span>${UI.esc(loc.document_title || "-")}</span></div>
@@ -309,8 +351,11 @@
               <div><b>锚点</b><span>${UI.esc(loc.anchor || "-")}</span></div>
             </div>
             <div class="detail-box" style="margin-top:12px"><h5>引用原文</h5><p>${UI.esc((detail && detail.quote) || "-")}</p></div>`,
-            `<button class="btn" data-close>关闭</button>`
-          ).querySelector("[data-close]").addEventListener("click", (e) => e.target.closest(".modal-mask").remove());
+            `<button class="btn btn-primary" data-open-doc>打开原文 PDF${loc.page_no ? `（第 ${loc.page_no} 页）` : ""}</button>
+             <button class="btn" data-close>关闭</button>`
+          );
+          modal.querySelector("[data-close]").addEventListener("click", (e) => e.target.closest(".modal-mask").remove());
+          modal.querySelector("[data-open-doc]").addEventListener("click", () => openOriginal(loc.document_id, loc.page_no));
         } catch (err) {
           UI.toast(err.message, "error");
         }
@@ -795,19 +840,23 @@
   }
 
   /* ==========================================================
-     页面五：我的文档
-     接口：GET/POST /documents、GET/PATCH/DELETE /documents/{id}、
-           GET /documents/{id}/task、POST /documents/{id}/reindex
+     页面五：课件资料（三种角色都能看原文；上传与维护只给教师）
+     接口：GET/POST /documents、GET /documents/{id}/file、
+           PATCH/DELETE /documents/{id}、/{id}/task、POST /{id}/reindex
      ========================================================== */
   async function pageDocuments() {
     view.innerHTML = `
       <div class="page"><div class="page-pad">
         <div class="panel-head" style="padding:0 0 14px;border:none">
-          <span class="muted">上传 PDF 会同步解析：切片 → 生成候选知识单元 → 建向量索引</span>
+          <span class="muted">${isTeacher
+            ? "上传 PDF 会同步解析：切片 → 生成候选知识单元 → 建向量索引"
+            : "点「查看原文」可直接在浏览器里读 PDF；上传与维护由教师完成"}</span>
           <div class="spacer"></div>
-          <input class="input" id="doc-file" type="file" accept="application/pdf"
-                 style="width:220px;height:34px;padding:5px 8px" />
-          <button class="btn btn-primary btn-sm" id="btn-upload">上传并解析</button>
+          ${isTeacher
+            ? `<input class="input" id="doc-file" type="file" accept="application/pdf"
+                     style="width:220px;height:34px;padding:5px 8px" />
+               <button class="btn btn-primary btn-sm" id="btn-upload">上传并解析</button>`
+            : ""}
         </div>
         <div class="table-wrap">
           <table class="data">
@@ -822,7 +871,9 @@
 
     await reloadDocuments();
 
-    document.getElementById("btn-upload").addEventListener("click", async () => {
+    // 上传区只对教师渲染，学生页面里没有这个按钮，绑定前必须判空
+    const uploadBtn = document.getElementById("btn-upload");
+    if (uploadBtn) uploadBtn.addEventListener("click", async () => {
       const fileInput = document.getElementById("doc-file");
       if (!fileInput.files || !fileInput.files[0]) return UI.toast("请先选择一个 PDF 文件", "error");
       const fd = new FormData();
@@ -847,7 +898,9 @@
       const page = await api("/documents?page=1&size=50");
       const items = (page && page.items) || [];
       if (items.length === 0) {
-        body.innerHTML = `<tr><td colspan="9" class="empty">还没有文档，点右上角上传一份课件 PDF</td></tr>`;
+        body.innerHTML = `<tr><td colspan="9" class="empty">${isTeacher
+          ? "还没有文档，点右上角上传一份课件 PDF"
+          : "教师还没有上传课件"}</td></tr>`;
         return;
       }
       body.innerHTML = items
@@ -863,16 +916,26 @@
           <td>${d.status === "已解析" ? '<span class="tag tag-green">已解析</span>' : `<span class="tag tag-gray">${UI.esc(d.status)}</span>`}</td>
           <td class="muted">${UI.time(d.created_at)}</td>
           <td>
+            <button class="link-btn" data-open="${d.id}">查看原文</button>
+            <button class="link-btn" data-dl="${d.id}">下载</button>
             <button class="link-btn" data-detail="${d.id}">详情</button>
-            <button class="link-btn" data-task="${d.id}">解析进度</button>
-            <button class="link-btn" data-edit="${d.id}">改信息</button>
-            <button class="link-btn" data-reindex="${d.id}">重建索引</button>
-            <button class="link-btn danger" data-del="${d.id}">删除</button>
+            ${isTeacher
+              ? `<button class="link-btn" data-task="${d.id}">解析进度</button>
+                 <button class="link-btn" data-edit="${d.id}">改信息</button>
+                 <button class="link-btn" data-reindex="${d.id}">重建索引</button>
+                 <button class="link-btn danger" data-del="${d.id}">删除</button>`
+              : ""}
           </td>
         </tr>`
         )
         .join("");
 
+      body.querySelectorAll("[data-open]").forEach((btn) => {
+        btn.addEventListener("click", () => openOriginal(btn.dataset.open));
+      });
+      body.querySelectorAll("[data-dl]").forEach((btn) => {
+        btn.addEventListener("click", () => openOriginal(btn.dataset.dl, 0, true));
+      });
       body.querySelectorAll("[data-detail]").forEach((btn) => {
         btn.addEventListener("click", () => showDocDetail(btn.dataset.detail));
       });

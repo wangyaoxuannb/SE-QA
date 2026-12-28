@@ -18,6 +18,7 @@ import asyncio
 from typing import Any
 
 from fastapi import APIRouter, File, Form, Query, UploadFile, status
+from fastapi.responses import FileResponse
 
 from app.api.deps import current_user, ensure_roles, unit_of_work
 from app.core.exceptions import InvalidFileError, NotFoundError
@@ -134,6 +135,31 @@ def get_parse_task(document_id: int) -> ApiResponse[ParseTaskOut]:
     with unit_of_work() as (container, session):
         service = container.knowledge_build_service(session)
         return ApiResponse(data=service.get_parse_task(document_id))
+
+
+@router.get("/{document_id}/file", summary="查看/下载原文（Open Original File）")
+def open_document_file(document_id: int, download: bool = False, source: bool = False) -> FileResponse:
+    """把磁盘上的原件直接返回给浏览器。
+
+    - 默认 inline：PDF 会在浏览器内置阅读器里直接打开（可加 #page=N 跳到引用页）；
+    - download=true：以附件形式下载，文件名用「文档标题 + 真实后缀」；
+    - source=true：优先给 PPT/DOC 原件，没有时退回入库用的 PDF。
+
+    说明：本接口直接返回二进制，不套 ApiResponse，所以 /docs 里看不到 JSON 结构。
+    """
+    current_user()  # 三种角色都允许看原文：文档列表本来就登录即可读
+    with unit_of_work() as (container, session):
+        service = container.knowledge_build_service(session)
+        # 事务里只做路径解析与存在性校验，真正的读文件由 FileResponse 负责
+        path, filename, mime = service.open_original(document_id, source=source)
+
+    return FileResponse(
+        path=str(path),
+        media_type=mime,
+        filename=filename,
+        content_disposition_type="attachment" if download else "inline",
+        headers={"Cache-Control": "private, max-age=60"},
+    )
 
 
 @router.post("/{document_id}/reindex", response_model=ApiResponse[ParseTaskOut], summary="重建索引（Rebuild Index）")

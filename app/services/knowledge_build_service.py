@@ -1014,6 +1014,54 @@ class KnowledgeBuildService:
         return len(saved_nodes), int(edge_count)
 
     # ---------- 删除 ----------
+    def open_original(self, document_id: int, source: bool = False) -> tuple[Path, str, str]:
+        """取文档原件路径（给「查看原文 / 下载」用），返回 (绝对路径, 下载文件名, MIME)。
+
+        source=True 时优先返回同名的原始 Office 文件（如 PPT 转 PDF 前的那份 .pptx），
+        找不到就退回入库用的 PDF。本方法只做路径解析与存在性校验，不读文件内容。
+        """
+        document = self._document_repo.get(int(document_id))
+        if document is None:
+            raise NotFoundError(f"文档不存在（Document not found）: {document_id}")
+
+        raw_path = str(document.file_path or "").strip()
+        if not raw_path:
+            raise NotFoundError(f"文档没有记录文件路径（Document has no file path）: {document_id}")
+
+        # file_path 在库里存的是相对路径（data/pdfs/xx/xxx.pdf），这里统一解析成绝对路径，
+        # 避免服务以不同工作目录启动时找不到文件
+        doc_path = Path(raw_path)
+        if not doc_path.is_absolute():
+            doc_path = (Path.cwd() / doc_path).resolve()
+
+        target = doc_path
+        if source:
+            # 找同目录、同主文件名的 Office 原件（.pptx/.ppt/.docx 视为「源文件」）
+            for suffix in (".pptx", ".ppt", ".docx", ".doc"):
+                candidate = doc_path.with_suffix(suffix)
+                if candidate.is_file():
+                    target = candidate
+                    break
+
+        if not target.is_file():
+            raise NotFoundError(
+                f"原文文件不在磁盘上（Original file missing）: {target.name}，"
+                "可能被移动或清理过，可在「我的文档」里重新上传"
+            )
+
+        # 文件名优先用「文档标题 + 真实后缀」，下载下来比 checksum 命名更好认
+        suffix = target.suffix.lower()
+        mime_map = {
+            ".pdf": "application/pdf",
+            ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            ".ppt": "application/vnd.ms-powerpoint",
+            ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".doc": "application/msword",
+        }
+        mime = mime_map.get(suffix, "application/octet-stream")
+        safe_title = re.sub(r'[\\/:*?"<>|]', "_", str(document.title or target.stem))[:80]
+        return target, f"{safe_title}{suffix}", mime
+
     def delete_document(self, document_id: int) -> None:
         """删除文档并级联清理切片、引用、图谱节点与向量。"""
         document = self._document_repo.get(document_id)

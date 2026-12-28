@@ -200,13 +200,13 @@ $env:SEQA_PORT=8010; python run.py
 >   -d '{\"question\":\"什么是黑盒测试？\",\"stream\":true}'
 > ```
 
-### 4.3 接口清单（40 个）
+### 4.3 接口清单（41 个）
 
 | 模块 | 接口 |
 |---|---|
 | 系统 | `GET /health` `GET /health/ready` `GET /health/metrics` |
 | 鉴权 | `POST /auth/register` `POST /auth/login` `GET /auth/me` |
-| 文档 | `GET,POST /documents` `GET,PATCH,DELETE /documents/{id}` `POST /documents/{id}/reindex` `GET /documents/{id}/task` |
+| 文档 | `GET,POST /documents` `GET,PATCH,DELETE /documents/{id}` `GET /documents/{id}/file`（原文预览/下载） `POST /documents/{id}/reindex` `GET /documents/{id}/task` |
 | 知识单元 | `GET /knowledge/units` `GET /knowledge/units/tree` `PATCH /knowledge/units/{id}` `POST /knowledge/units/review` `POST /knowledge/units/state` `POST /knowledge/units/publish` `POST /knowledge/units/rollback` |
 | 问答 | `POST /chat`（含 SSE）`GET,POST /sessions` `DELETE /sessions/{id}` `GET /sessions/{id}/messages` `POST /messages/{id}/feedback` `POST /messages/{id}/stop` |
 | 引用 | `GET /citations` `GET /citations/{id}` `GET /citations/{id}/detail` |
@@ -346,8 +346,10 @@ pytest tests/integration -v
 | 13 | 观测 | `/metrics` 只有 uptime / 向量数 / 缓存统计 | Prometheus 直方图 + Grafana + 链路追踪 |
 | 14 | 题库 | 无题库表，`question_id` 复用 `knowledge_unit_id`；判分用关键词覆盖率。批改闭环已通（教师逐条批改 / 一键自动批改 → 掌握度联动），但不支持题型扩展与人工评分标准 | 独立题库 + 组卷 + 主观题人工评分标准与工作流 |
 | 15 | 计量 | `max_score / latency_ms` 存 messages 表 | 独立调用日志 + 成本核算 |
+| 16 | 原文阅读 | 前端 `fetch` 带 token 取二进制 → blob URL → 浏览器自带 PDF 阅读器（`#page=N` 跳页）；PPT 原件按 `<checksum>.pptx` 与 PDF 同目录存放，无原件时自动退回 PDF | 独立文档服务 + PDF.js 自研阅读器 + 短时签名 URL + 水印与在线阅读时长统计 |
+| 17 | 课件权限 | 三种角色都能在「课件资料」页看/下原文，上传与维护按钮只对教师显示（后端同样按角色校验） | 按课程/班级授权 + 内容密级 + 下载审计 |
 
-**答辩时主动交代的一句**：「以上 15 处都是我为了在 4GB 笔记本上跑通而做的等价替换，每一处都留了接口形状，
+**答辩时主动交代的一句**：「以上 17 处都是我为了在 4GB 笔记本上跑通而做的等价替换，每一处都留了接口形状，
 换回工业组件只需要改 `container.py` 装配与 `config.yaml`，业务层代码零改动。」
 
 ---
@@ -580,7 +582,7 @@ se-qa/
 | `#/quiz` | 在线测评：抽简答题 → 作答 → 提交看分；页面下方「我的答卷」显示历史记录与批改状态 | `GET /assessment/questions`、`POST /assessment/submit`、`GET /assessment/my-answers` |
 | `#/dashboard` | 学情看板：薄弱知识点 / 掌握度 / 错题本（教师看课程维度，学生只看自己） | `GET /assessment/dashboard|mastery|wrong` |
 | `#/answers` | 答卷批改（教师）：待批改队列 → 逐条打分/写批语 → 批改后自动更新学生掌握度；支持一键自动批改 | `GET /assessment/pending`、`POST /assessment/{id}/grade`、`POST /assessment/auto-grade` |
-| `#/documents` | 我的文档：上传解析 / 详情 / 解析进度 / 改信息 / 重建索引 / 删除 | `GET|POST|PATCH|DELETE /documents`、`/{id}/task`、`/{id}/reindex` |
+| `#/documents` | 课件资料（三种角色都能进）：查看原文（浏览器内直接读 PDF，可跳页码）/ 下载（PPT 类优先下原件 pptx）/ 详情；上传解析、改信息、重建索引、删除只对教师显示 | `GET /documents`、`GET /documents/{id}/file`、`POST|PATCH|DELETE /documents`、`/{id}/task`、`/{id}/reindex` |
 | `#/review` | 知识单元审核：5 种状态 tabs、通过/驳回、置失效/归档、提交审核、发布、回滚、人工修正 | `GET /knowledge/units`、`POST /units/review|state|publish|submit`、`/units/rollback`、`PATCH /units/{id}` |
 | `#/kg` | 知识图谱（MySQL 两表模拟）：按文档查子图 / 重建图谱 / 按节点查邻域 | `GET /kg/subgraph|nodes/{id}|neighbors`、`POST /kg/build` |
 | `#/users` | 用户与角色管理（仅管理员）：4 统计卡 + 列表 + 新增/编辑/重置密码/停用 | `GET|POST /users`、`/users/stats`、`PATCH /users/{id}`、`/{id}/reset-password` |
