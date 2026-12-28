@@ -101,3 +101,19 @@ class MasteryRepository(BaseRepository[Mastery]):
             return list(self._session.scalars(stmt).all())
         except SQLAlchemyError as exc:
             raise AppError("查询课程薄弱知识点失败") from exc
+
+    def list_weak_all(self, limit: int) -> list[Mastery]:
+        """全库掌握度最低的记录（教师没指定课程时的班级看板兜底）。
+
+        单课程原型里课程维度只有一个，教师页面不带 course_id 时不能直接空白，
+        因此用「全库最低」代替「本课程最低」，口径差异已在 README 简化点中说明。
+        """
+        try:
+            stmt = (
+                select(Mastery)
+                .order_by(Mastery.value.asc(), Mastery.updated_at.desc())
+                .limit(max(1, limit))
+            )
+            return list(self._session.scalars(stmt).all())
+        except SQLAlchemyError as exc:
+            raise AppError("查询薄弱知识点失败") from exc

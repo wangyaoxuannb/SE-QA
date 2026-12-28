@@ -16,13 +16,16 @@ from app.api.deps import current_user, ensure_roles, unit_of_work
 from app.core.logging import get_logger
 from app.models.enums import QuestionType, UserRole
 from app.models.schemas.assessment import (
+    AnswerRecordOut,
     AssessmentResultOut,
     AssessmentSubmitRequest,
+    AutoGradeResultOut,
     DashboardOut,
+    GradeRequest,
     MasteryOut,
     QuestionOut,
 )
-from app.models.schemas.common import ApiResponse
+from app.models.schemas.common import ApiResponse, Page, PageMeta
 
 router = APIRouter(prefix="/assessment", tags=["测评与学情（Assessment & Mastery）"])
 logger = get_logger("api.assessment")
@@ -83,3 +86,49 @@ def dashboard(course_id: str | None = None) -> ApiResponse[DashboardOut]:
     with unit_of_work() as (container, session):
         service = container.assessment_service(session)
         return ApiResponse(data=service.dashboard(None, int(user.id)))
+
+
+@router.get("/my-answers", response_model=ApiResponse[Page[AnswerRecordOut]], summary="我的答卷（My Answers）")
+def my_answers(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=10, ge=1, le=100),
+) -> ApiResponse[Page[AnswerRecordOut]]:
+    """学生：分页查看自己提交过的答卷（待批改/已批改都在里面）。"""
+    user = current_user()
+    with unit_of_work() as (container, session):
+        service = container.assessment_service(session)
+        items, total = service.list_my_answers(int(user.id), page, size)
+        pages = (int(total) + size - 1) // size if size else 0
+        return ApiResponse(
+            data=Page[AnswerRecordOut](
+                items=items,
+                meta=PageMeta(page=page, size=size, total=int(total), pages=pages),
+            )
+        )
+
+
+@router.get("/pending", response_model=ApiResponse[list[AnswerRecordOut]], summary="待批改答卷（Pending Answers）")
+def pending_answers(limit: int = Query(default=50, ge=1, le=200)) -> ApiResponse[list[AnswerRecordOut]]:
+    """教师：待批改队列（学生一提交就出现在这里）。"""
+    ensure_roles(current_user(), [UserRole.TEACHER, UserRole.ASSISTANT, UserRole.ADMIN])
+    with unit_of_work() as (container, session):
+        service = container.assessment_service(session)
+        return ApiResponse(data=service.list_pending_answers(limit))
+
+
+@router.post("/auto-grade", response_model=ApiResponse[AutoGradeResultOut], summary="一键自动批改（Auto Grade）")
+def auto_grade(limit: int = Query(default=50, ge=1, le=200)) -> ApiResponse[AutoGradeResultOut]:
+    """教师：把队列里的待批答卷按关键词覆盖率批量判分。"""
+    ensure_roles(current_user(), [UserRole.TEACHER, UserRole.ASSISTANT, UserRole.ADMIN])
+    with unit_of_work() as (container, session):
+        service = container.assessment_service(session)
+        return ApiResponse(data=service.auto_grade_pending(limit))
+
+
+@router.post("/{assessment_id}/grade", response_model=ApiResponse[AnswerRecordOut], summary="批改答卷（Grade One）")
+def grade_one(assessment_id: int, payload: GradeRequest) -> ApiResponse[AnswerRecordOut]:
+    """教师：给一条答卷打分并写批语，同时联动该学生的掌握度。"""
+    user = ensure_roles(current_user(), [UserRole.TEACHER, UserRole.ASSISTANT, UserRole.ADMIN])
+    with unit_of_work() as (container, session):
+        service = container.assessment_service(session)
+        return ApiResponse(data=service.grade_answer(assessment_id, payload, int(user.id)))

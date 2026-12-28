@@ -74,3 +74,32 @@ class DashboardOut(BaseModel):
     class_id: str | None = None
     weak_units: list[MasteryOut] = Field(default_factory=list)
     top_unanswered_questions: list[str] = Field(default_factory=list)
+
+
+class AnswerRecordOut(BaseModel):
+    """一条作答记录（「我的答卷」与「答卷批改」两个列表共用同一结构）。"""
+
+    id: int
+    knowledge_unit_id: int
+    unit_name: str
+    question: str
+    answer: str
+    score: float
+    max_score: float
+    status: str          # 待批改 / 已批改
+    comment: str = ""
+    created_at: str | None = None
+
+
+class GradeRequest(BaseModel):
+    """教师批改一条答卷的入参。"""
+
+    score: float = Field(ge=0, description="打分（不得超过该题满分）")
+    comment: str = Field(default="", description="批改意见")
+
+
+class AutoGradeResultOut(BaseModel):
+    """一键自动批改的结果统计。"""
+
+    graded: int          # 成功批改条数
+    failed: int          # 失败条数（单条失败不影响其它条）

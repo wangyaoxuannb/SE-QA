@@ -23,7 +23,7 @@ app/utils        pdf_parser / text_cleaner / text_splitter / anchor
 | 项 | 选型 | 说明 |
 |---|---|---|
 | 语言 | **Python 3.10**（实测 3.13 也能跑） | 类型注解 + `X \| None` 语法 |
-| Web | FastAPI + Pydantic v2 | 36 个接口，SSE 流式问答 |
+| Web | FastAPI + Pydantic v2 | 40 个接口，SSE 流式问答 |
 | 数据库 | MySQL 8.0 | 11 张表，`FULLTEXT ... WITH PARSER ngram` 做中文召回 |
 | 向量库 | **FAISS-cpu**（默认）/ numpy（兜底） | 单机文件索引，`IndexFlatIP`，无服务进程 |
 | 缓存 | 内存字典 + TTL（默认）/ Redis（可选） | 换实现只改 `config.yaml` |
@@ -200,7 +200,7 @@ $env:SEQA_PORT=8010; python run.py
 >   -d '{\"question\":\"什么是黑盒测试？\",\"stream\":true}'
 > ```
 
-### 4.3 接口清单（36 个）
+### 4.3 接口清单（40 个）
 
 | 模块 | 接口 |
 |---|---|
@@ -211,7 +211,7 @@ $env:SEQA_PORT=8010; python run.py
 | 问答 | `POST /chat`（含 SSE）`GET,POST /sessions` `DELETE /sessions/{id}` `GET /sessions/{id}/messages` `POST /messages/{id}/feedback` `POST /messages/{id}/stop` |
 | 引用 | `GET /citations` `GET /citations/{id}` `GET /citations/{id}/detail` |
 | 图谱 | `GET /kg/subgraph` `GET /kg/nodes/{id}` `GET /kg/neighbors` `POST /kg/build` |
-| 测评 | `GET /assessment/questions` `POST /assessment/submit` `GET /assessment/wrong` `GET /assessment/mastery` `GET /assessment/dashboard` |
+| 测评 | `GET /assessment/questions` `POST /assessment/submit` `GET /assessment/wrong` `GET /assessment/mastery` `GET /assessment/dashboard` `GET /assessment/my-answers` `GET /assessment/pending` `POST /assessment/{id}/grade` `POST /assessment/auto-grade` |
 
 ### 4.4 切换真模型（可选，会产生少量费用）
 
@@ -344,7 +344,7 @@ pytest tests/integration -v
 | 11 | 鉴权 | JWT（HS256）+ 4 角色 RBAC，无 SSO | OAuth2/OIDC、SSO、细粒度权限、审计日志 |
 | 12 | 部署 | `python run.py` 单进程（**无 Docker**） | Docker Compose / K8s + HPA + 监控告警 |
 | 13 | 观测 | `/metrics` 只有 uptime / 向量数 / 缓存统计 | Prometheus 直方图 + Grafana + 链路追踪 |
-| 14 | 题库 | 无题库表，`question_id` 复用 `knowledge_unit_id`；判分用关键词覆盖率 | 独立题库 + 组卷 + 主观题人工批改工作流 |
+| 14 | 题库 | 无题库表，`question_id` 复用 `knowledge_unit_id`；判分用关键词覆盖率。批改闭环已通（教师逐条批改 / 一键自动批改 → 掌握度联动），但不支持题型扩展与人工评分标准 | 独立题库 + 组卷 + 主观题人工评分标准与工作流 |
 | 15 | 计量 | `max_score / latency_ms` 存 messages 表 | 独立调用日志 + 成本核算 |
 
 **答辩时主动交代的一句**：「以上 15 处都是我为了在 4GB 笔记本上跑通而做的等价替换，每一处都留了接口形状，
@@ -577,8 +577,9 @@ se-qa/
 | `/ui/index.html` | 登录（学生 / 教师 / 管理员分段，记住账号） | `POST /auth/login` |
 | `#/chat` | 智能问答：气泡问答 + 右侧引用来源 + “查看原文” + 有用/无用反馈 | `POST /chat`(SSE)、`GET /citations/{id}`、`POST /messages/{id}/feedback` |
 | `#/sessions` | 历史会话：继续对话 / 新建 / 删除 | `GET|POST /sessions`、`DELETE /sessions/{id}` |
-| `#/quiz` | 在线测评：抽简答题 → 作答 → 提交看分 | `GET /assessment/questions`、`POST /assessment/submit` |
-| `#/dashboard` | 学情看板：薄弱知识点 / 掌握度 / 错题本 | `GET /assessment/dashboard|mastery|wrong` |
+| `#/quiz` | 在线测评：抽简答题 → 作答 → 提交看分；页面下方「我的答卷」显示历史记录与批改状态 | `GET /assessment/questions`、`POST /assessment/submit`、`GET /assessment/my-answers` |
+| `#/dashboard` | 学情看板：薄弱知识点 / 掌握度 / 错题本（教师看课程维度，学生只看自己） | `GET /assessment/dashboard|mastery|wrong` |
+| `#/answers` | 答卷批改（教师）：待批改队列 → 逐条打分/写批语 → 批改后自动更新学生掌握度；支持一键自动批改 | `GET /assessment/pending`、`POST /assessment/{id}/grade`、`POST /assessment/auto-grade` |
 | `#/documents` | 我的文档：上传解析 / 详情 / 解析进度 / 改信息 / 重建索引 / 删除 | `GET|POST|PATCH|DELETE /documents`、`/{id}/task`、`/{id}/reindex` |
 | `#/review` | 知识单元审核：5 种状态 tabs、通过/驳回、置失效/归档、提交审核、发布、回滚、人工修正 | `GET /knowledge/units`、`POST /units/review|state|publish|submit`、`/units/rollback`、`PATCH /units/{id}` |
 | `#/kg` | 知识图谱（MySQL 两表模拟）：按文档查子图 / 重建图谱 / 按节点查邻域 | `GET /kg/subgraph|nodes/{id}|neighbors`、`POST /kg/build` |

@@ -285,6 +285,10 @@ class MasteryRepositoryProtocol(Protocol):
         """取课程维度薄弱知识点（班级看板）。"""
         pass
 
+    def list_weak_all(self, limit: int) -> list[Mastery]:
+        """取全库掌握度最低的记录（教师未指定课程时的看板兜底）。"""
+        pass
+
 
 class VectorRepositoryProtocol(Protocol):
     """向量仓库协议：包装 VectorStore，负责 chunk_id 映射与持久化。"""

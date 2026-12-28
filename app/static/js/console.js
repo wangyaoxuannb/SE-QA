@@ -11,6 +11,7 @@
      #/dashboard  学情看板      GET /assessment/dashboard、/mastery、/wrong
      #/documents  我的文档      GET/POST/PATCH/DELETE /documents、/{id}/task、/{id}/reindex
      #/review     知识单元审核  GET /knowledge/units、POST /units/review|state|publish|submit、/units/rollback
+     #/answers    答卷批改      GET /assessment/pending、POST /assessment/{id}/grade、POST /assessment/auto-grade
      #/kg         知识图谱      GET /kg/subgraph、/kg/nodes/{id}、/kg/neighbors、POST /kg/build
      #/users      用户与角色    GET/POST /users、GET /users/stats、PATCH /users/{id}、/{id}/reset-password
    ============================================================ */
@@ -31,6 +32,7 @@
     { key: "dashboard", label: "学情看板", ico: "📊" },
     { key: "documents", label: "我的文档", ico: "📁", need: "teacher" },
     { key: "review", label: "知识单元审核", ico: "✅", need: "teacher" },
+    { key: "answers", label: "答卷批改", ico: "🧾", need: "teacher" },
     { key: "kg", label: "知识图谱", ico: "🕸", need: "teacher" },
     { key: "users", label: "用户与角色管理", ico: "👥", need: "admin" }
   ];
@@ -42,6 +44,7 @@
     dashboard: "学情看板",
     documents: "我的文档",
     review: "知识单元审核",
+    answers: "答卷批改",
     kg: "知识图谱",
     users: "用户与角色管理"
   };
@@ -479,7 +482,7 @@
     view.innerHTML = `
       <div class="page"><div class="page-pad">
         <div class="panel-head" style="padding:0 0 14px;border:none">
-          <span class="muted">按知识点抽简答题，薄弱知识点优先；客观题立即出分，主观题标注待批改</span>
+          <span class="muted">按知识点抽简答题，薄弱知识点优先；提交后进入「待批改」，教师批完即可在下方看到分数</span>
           <div class="spacer"></div>
           <select class="select" id="quiz-count" style="width:110px">
             <option value="3">抽 3 题</option>
@@ -489,12 +492,54 @@
           <button class="btn btn-primary btn-sm" id="btn-draw">开始抽题</button>
         </div>
         <div id="quiz-body"><div class="empty">点右上角「开始抽题」</div></div>
+
+        <div class="card" style="padding:0;overflow:hidden;margin-top:16px">
+          <div class="panel-head"><b>我的答卷</b><span class="muted">来自 /assessment/my-answers（刷新不丢）</span>
+            <div class="spacer"></div>
+            <button class="btn btn-sm" id="btn-my-answers">刷新</button>
+          </div>
+          <div id="my-answers"><div class="empty">加载中…</div></div>
+        </div>
       </div></div>`;
 
     document.getElementById("btn-draw").addEventListener("click", async () => {
       quizState.count = Number(document.getElementById("quiz-count").value);
       await drawQuestions();
     });
+    document.getElementById("btn-my-answers").addEventListener("click", loadMyAnswers);
+    await loadMyAnswers();
+  }
+
+  /** 我的答卷列表：学生提交记录（含待批改/已批改） */
+  async function loadMyAnswers() {
+    const box = document.getElementById("my-answers");
+    if (!box) return;
+    try {
+      const data = await api("/assessment/my-answers?page=1&size=10");
+      const items = (data && data.items) || [];
+      const total = (data && data.meta && data.meta.total) || 0;
+      box.innerHTML = items.length
+        ? `<table class="data"><thead><tr>
+             <th class="num">#</th><th>知识点</th><th>我的答案</th><th>得分</th><th>状态</th><th>批语</th><th>提交时间</th>
+           </tr></thead><tbody>` +
+          items
+            .map(
+              (a) => `<tr>
+                <td class="num">${a.id}</td>
+                <td>${UI.esc(a.unit_name)}</td>
+                <td class="muted">${UI.esc((a.answer || "").slice(0, 40)) || "-"}</td>
+                <td>${a.score} / ${a.max_score}</td>
+                <td>${a.status === "已批改" ? '<span class="tag tag-green">已批改</span>' : '<span class="tag tag-orange">待批改</span>'}</td>
+                <td class="muted">${UI.esc(a.comment || "-")}</td>
+                <td class="muted">${UI.esc(a.created_at || "-")}</td>
+              </tr>`
+            )
+            .join("") +
+          `</tbody></table><div class="muted" style="padding:10px 14px">共 ${total} 条作答记录</div>`
+        : `<div class="empty">还没有作答记录，先抽题做一份卷子吧</div>`;
+    } catch (err) {
+      box.innerHTML = `<div class="empty">加载失败：${UI.esc(err.message)}</div>`;
+    }
   }
 
   async function drawQuestions() {
@@ -569,7 +614,9 @@
             ${result.pending_count ? `<span class="tag tag-orange">${result.pending_count} 题待批改</span>` : ""}</div>
           ${detailRows ? `<table class="data"><thead><tr><th>题目</th><th>得分</th><th>判定</th><th>评语</th></tr></thead><tbody>${detailRows}</tbody></table>` : ""}
         </div>`;
-      UI.toast("答卷已提交", "success");
+      UI.toast("答卷已提交，等待教师批改", "success");
+      // 立刻刷新下方「我的答卷」，让“提交成功但看不到记录”的问题不再出现
+      await loadMyAnswers();
     } catch (err) {
       UI.toast(err.message, "error");
     }
@@ -580,10 +627,15 @@
      接口：GET /assessment/dashboard、/mastery、/wrong
      ========================================================== */
   async function pageDashboard() {
+    // 同一套接口，两种视角：教师看课程维度，学生只看自己（后端已按角色分流）
+    const weakTitle = isTeacher ? "班级薄弱知识点（课程维度）" : "我的薄弱知识点";
+    const weakHint = isTeacher
+      ? "教师账号看到的是全班数据；下面的掌握度/错题本属于当前登录账号"
+      : "来自 /assessment/dashboard";
     view.innerHTML = `
       <div class="page"><div class="page-pad">
         <div class="card" style="padding:0;overflow:hidden">
-          <div class="panel-head"><b>薄弱知识点</b><span class="muted">来自 /assessment/dashboard</span></div>
+          <div class="panel-head"><b>${weakTitle}</b><span class="muted">${weakHint}</span></div>
           <div id="dash-weak"><div class="empty">加载中…</div></div>
         </div>
         <div class="card" style="padding:0;overflow:hidden;margin-top:16px">
@@ -652,6 +704,93 @@
         : `<div class="empty">还没有错题记录</div>`;
     } catch (err) {
       document.getElementById("dash-wrong").innerHTML = `<div class="empty">加载失败：${UI.esc(err.message)}</div>`;
+    }
+  }
+
+  /* ==========================================================
+     页面四之二：答卷批改（教师 / 助教 / 管理员）
+     接口：GET /assessment/pending、POST /assessment/{id}/grade、POST /assessment/auto-grade
+     ========================================================== */
+  async function pageAnswers() {
+    view.innerHTML = `
+      <div class="page"><div class="page-pad">
+        <div class="panel-head" style="padding:0 0 14px;border:none">
+          <span class="muted">学生提交的简答题会先进入这里；可逐条给分，也可一键按关键词覆盖率自动判分</span>
+          <div class="spacer"></div>
+          <button class="btn btn-sm" id="btn-ans-refresh">刷新</button>
+          <button class="btn btn-primary btn-sm" id="btn-ans-auto">一键自动批改</button>
+        </div>
+        <div id="ans-body"><div class="empty">加载中…</div></div>
+      </div></div>`;
+
+    document.getElementById("btn-ans-refresh").addEventListener("click", loadPendingAnswers);
+    document.getElementById("btn-ans-auto").addEventListener("click", autoGradeAll);
+    await loadPendingAnswers();
+  }
+
+  /** 待批改列表 */
+  async function loadPendingAnswers() {
+    const box = document.getElementById("ans-body");
+    if (!box) return;
+    try {
+      const list = await api("/assessment/pending?limit=50");
+      box.innerHTML = list.length
+        ? `<table class="data"><thead><tr>
+             <th class="num">#</th><th>知识点</th><th>学生答案</th><th>参考题目</th>
+             <th style="width:110px">分数</th><th style="width:200px">评语</th><th>操作</th>
+           </tr></thead><tbody>` +
+          list
+            .map(
+              (a) => `<tr>
+                <td class="num">${a.id}</td>
+                <td>${UI.esc(a.unit_name)}<div class="muted">${UI.esc((a.question || "").slice(0, 24))}…</div></td>
+                <td class="muted">${UI.esc(a.answer || "（未作答）")}</td>
+                <td class="muted">${a.max_score} 分</td>
+                <td><input class="input" data-score="${a.id}" type="number" min="0" max="${a.max_score}" step="0.5"
+                          value="${a.max_score}" style="width:90px;height:32px" /></td>
+                <td><input class="input" data-comment="${a.id}" placeholder="可选" style="width:100%;height:32px" /></td>
+                <td><button class="btn btn-primary btn-sm" data-grade="${a.id}">批改</button></td>
+              </tr>`
+            )
+            .join("") +
+          `</tbody></table>`
+        : `<div class="empty">没有待批改的答卷（学生提交后会出现在这里）</div>`;
+
+      box.querySelectorAll("[data-grade]").forEach((btn) => {
+        btn.addEventListener("click", () => gradeOne(Number(btn.dataset.grade)));
+      });
+    } catch (err) {
+      box.innerHTML = `<div class="empty">加载失败：${UI.esc(err.message)}</div>`;
+    }
+  }
+
+  /** 单条批改：读本行分数与评语后提交 */
+  async function gradeOne(id) {
+    const scoreInput = document.querySelector(`[data-score="${id}"]`);
+    const commentInput = document.querySelector(`[data-comment="${id}"]`);
+    const score = Number(scoreInput ? scoreInput.value : 0);
+    if (Number.isNaN(score)) return UI.toast("请填写有效分数", "error");
+    try {
+      await api(`/assessment/${id}/grade`, {
+        method: "POST",
+        body: { score, comment: (commentInput && commentInput.value.trim()) || "" }
+      });
+      UI.toast(`第 ${id} 条已批改（${score} 分）`, "success");
+      await loadPendingAnswers();
+    } catch (err) {
+      UI.toast(err.message, "error");
+    }
+  }
+
+  /** 一键自动批改整批队列 */
+  async function autoGradeAll() {
+    try {
+      UI.toast("正在自动批改…");
+      const r = await api("/assessment/auto-grade?limit=100", { method: "POST" });
+      UI.toast(`自动批改完成：成功 ${r.graded} 条，失败 ${r.failed} 条`, "success");
+      await loadPendingAnswers();
+    } catch (err) {
+      UI.toast(err.message, "error");
     }
   }
 
@@ -1445,6 +1584,7 @@
     else if (page === "dashboard") pageDashboard();
     else if (page === "documents") pageDocuments();
     else if (page === "review") pageReview();
+    else if (page === "answers") pageAnswers();
     else if (page === "kg") pageKg();
     else if (page === "users") pageUsers();
   }

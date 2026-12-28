@@ -27,10 +27,13 @@ from app.core.logging import get_logger
 from app.models.enums import AssessmentStatus, KUState, QuestionType
 from app.models.orm.assessment import Assessment
 from app.models.schemas.assessment import (
+    AnswerRecordOut,
     AssessmentDetailOut,
     AssessmentResultOut,
     AssessmentSubmitRequest,
+    AutoGradeResultOut,
     DashboardOut,
+    GradeRequest,
     MasteryOut,
     QuestionOut,
 )
@@ -246,6 +249,119 @@ class AssessmentService:
             raise AppError(f"更新掌握度失败（Failed to update mastery）: {exc}") from exc
         return new_value
 
+    def list_my_answers(self, user_id: int, page: int = 1, size: int = 10) -> tuple[list[AnswerRecordOut], int]:
+        """学生：分页取自己的作答记录（含待批改/已批改状态与批语）。"""
+        # 分页参数在这里再夹一次范围，防止前端传 0 或超大 size 把库拖慢
+        page_no = max(1, int(page or 1))
+        page_size = max(1, min(int(size or 10), 100))
+        try:
+            records, total = self._assessment_repo.list_by_user(user_id, page_no, page_size)
+        except AppError as exc:
+            raise AppError(f"读取我的答卷失败（Failed to list my answers）: {exc}") from exc
+        return [self._to_answer_record(item) for item in records], int(total)
+
+    def list_pending_answers(self, limit: int = 50) -> list[AnswerRecordOut]:
+        """教师：取待批改的答卷列表（按提交先后排序，先交先批）。"""
+        try:
+            records = self._assessment_repo.list_pending(max(1, min(int(limit or 50), 200)))
+        except AppError as exc:
+            raise AppError(f"读取待批改答卷失败（Failed to list pending answers）: {exc}") from exc
+        return [self._to_answer_record(item) for item in records]
+
+    def grade_answer(self, assessment_id: int, payload: GradeRequest, operator_id: int) -> AnswerRecordOut:
+        """教师：给单条答卷打分并写入批语，同时联动更新该学生的掌握度。"""
+        # 1) 取记录与对应知识点：记录不存在抛 NotFoundError，单元缺失抛 NotFoundError
+        record = self._get_or_raise(int(assessment_id))
+        unit = self._get_unit_or_raise(int(record.knowledge_unit_id))
+        max_score = float(record.max_score or _DEFAULT_MAX_SCORE)
+        score = float(payload.score or 0.0)
+
+        # 2) 分数必须落在 [0, 满分]，否则会污染掌握度统计
+        if score < 0 or score > max_score:
+            raise AppError(f"分数超出范围（Score out of range）: {score}，应在 0~{max_score} 之间")
+
+        # 3) 批语为空时留一条可追溯的默认意见（写明是谁批的）
+        comment = (payload.comment or "").strip() or f"教师批改（operator_id={operator_id}，知识点：{getattr(unit, 'name', '')}）"
+        try:
+            self._assessment_repo.update_grade(int(assessment_id), score, comment)
+        except AppError as exc:
+            raise AppError(f"写入批改结果失败（Failed to save grade）: {exc}") from exc
+
+        # 4) 批改完成后才更新掌握度：与自动批改口径保持一致（≥满分 60% 记为正确）
+        self.update_mastery(
+            int(record.user_id),
+            int(record.knowledge_unit_id),
+            score >= max_score * self._pass_ratio,
+        )
+
+        # 5) 同一个 session 里 entity 已随 update_grade 改过，这里补一次本地同步，保证返回的是新分数
+        record.score = score
+        record.comment = comment
+        record.status = AssessmentStatus.GRADED.value
+        return self._to_answer_record(record)
+
+    def auto_grade_pending(self, limit: int = 50) -> AutoGradeResultOut:
+        """教师：对队列里的待批答卷做一次自动批改（关键词覆盖率判分）。"""
+        # 取一批待批改记录：单条失败只记日志，不影响同批其它答卷，避免一条坏数据卡住整个队列
+        records = self.list_pending_answers(limit)
+        graded = 0
+        failed = 0
+        for item in records:
+            try:
+                self.grade_subjective(int(item.id))
+                graded += 1
+            except Exception as exc:  # 这里必须兜住所有异常：批改任务是批量的
+                failed += 1
+                logger.warning("自动批改失败 id=%s: %s", getattr(item, "id", None), exc)
+        logger.info("自动批改完成 graded=%s failed=%s", graded, failed)
+        return AutoGradeResultOut(graded=graded, failed=failed)
+
+    def _mastery_to_out(self, records: list) -> list[MasteryOut]:
+        """把掌握度 ORM 记录转成看板 DTO（内部复用，不对外）。
+
+        看板的三处来源（我的掌握度 / 课程弱项 / 全库弱项）都用同一套字段，
+        抽出来避免三段重复代码各自漂移。
+        """
+        if not records:
+            return []
+        unit_map = self._unit_map([int(item.knowledge_unit_id) for item in records])
+        return [
+            MasteryOut(
+                knowledge_unit_id=int(item.knowledge_unit_id),
+                unit_name=str(getattr(unit_map.get(int(item.knowledge_unit_id)), "name", "") or ""),
+                value=float(item.value or 0.0),
+                attempts=int(item.attempts or 0),
+                correct=int(item.correct or 0),
+            )
+            for item in records
+        ]
+
+    def _to_answer_record(self, record: Assessment) -> AnswerRecordOut:
+        """把 ORM 作答记录转成前端展示用的 DTO（内部复用，不对外）。"""
+        unit_id = int(record.knowledge_unit_id)
+        # 单元可能已被归档/删除，取不到名字时退回占位文案，不能让列表整体 500
+        unit = self._unit_map([unit_id]).get(unit_id)
+        created_at = getattr(record, "created_at", None)
+        created_text = None
+        if created_at is not None and hasattr(created_at, "isoformat"):
+            created_text = created_at.isoformat(sep=" ", timespec="seconds")
+        # status 在 ORM 里是枚举列：直接 str() 会得到 "AssessmentStatus.PENDING"，
+        # 前端要的是中文值，所以优先取枚举的 .value
+        raw_status = getattr(record, "status", "")
+        status_text = str(getattr(raw_status, "value", raw_status) or "")
+        return AnswerRecordOut(
+            id=int(record.id),
+            knowledge_unit_id=unit_id,
+            unit_name=str(getattr(unit, "name", f"知识点 #{unit_id}")),
+            question=str(record.question or ""),
+            answer=str(record.answer or ""),
+            score=float(record.score or 0.0),
+            max_score=float(record.max_score or _DEFAULT_MAX_SCORE),
+            status=status_text,
+            comment=str(record.comment or ""),
+            created_at=created_text,
+        )
+
     def list_wrong_questions(self, user_id: int, limit: int = 50) -> list[AssessmentResultOut]:
         """错题本：按遗忘曲线排期，考前 7 天生成清单。"""
         try:
@@ -287,17 +403,12 @@ class AssessmentService:
             elif course_id:
                 # 班级维度：直接取该课程下掌握度最低的记录
                 records = self._mastery_repo.list_weak_by_course(course_id, limit=10)
-                unit_map = self._unit_map([int(item.knowledge_unit_id) for item in records])
-                weak = [
-                    MasteryOut(
-                        knowledge_unit_id=int(item.knowledge_unit_id),
-                        unit_name=str(getattr(unit_map.get(int(item.knowledge_unit_id)), "name", "") or ""),
-                        value=float(item.value or 0.0),
-                        attempts=int(item.attempts or 0),
-                        correct=int(item.correct or 0),
-                    )
-                    for item in records
-                ]
+                weak = self._mastery_to_out(records)
+            else:
+                # 教师没传 course_id（单课程原型的常见情况）：退回全库最低，
+                # 否则教师页永远空白，看起来像“功能坏了”
+                records = self._mastery_repo.list_weak_all(limit=10)
+                weak = self._mastery_to_out(records)
         except AppError as exc:
             # 看板是辅助功能：查不到就给空列表 + 日志，不让页面 500
             logger.warning("学情看板聚合失败: %s", exc)
