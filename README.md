@@ -137,6 +137,19 @@ python scripts/seed_demo.py
 # 5 章 15 个知识单元 + 13 条图谱关系；账号 demo/demo123（学生）、teacher/teacher123（教师）
 ```
 
+### 3.5 导入演示课件（可选，60 秒左右）
+
+项目里已预置 7 份真实课件（电子书、课程讲义、PPT 导出的 PDF），源文件放在 `data/demo_sources/`，
+用脚本批量入库（上传 → 解析 → 向量化 → 提交审核 → 审核通过 → 统一发布切索引）：
+
+```powershell
+python scripts/import_demo_docs.py            # 正式导入（重复执行会自动跳过已存在的文件）
+python scripts/import_demo_docs.py --dry-run  # 只检查文件，不写数据库
+```
+
+导入后 7 份课件的切片、知识单元、向量都会进库，**需要重启后端**（重新双击 `启动系统.bat`）
+让进程加载新索引。原始素材另有一份分类备份在桌面 `SE-QA演示资料备份\`（含 `资料清单.md`）。
+
 ---
 
 ## 4. 启动服务与 /docs 调试

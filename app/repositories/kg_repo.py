@@ -78,9 +78,17 @@ class KnowledgeGraphRepository(BaseRepository[KgNode]):
         if not edges:
             return 0
         created = 0
+        # 同一批里可能有重复三元组（例如同名知识单元把两条相邻关系连成同一对），
+        # 会话是 autoflush=False，循环内的 select 看不到本批刚 add 的边，
+        # 所以在内存里先按三元组去重，否则 flush 时会撞 uk_kg_edges_triple 唯一键。
+        seen: set[tuple[int, int, str]] = set()
         try:
             with self._session.begin_nested():
                 for edge in edges:
+                    key = (int(edge.source_id), int(edge.target_id), str(edge.relation))
+                    if key in seen:
+                        continue
+                    seen.add(key)
                     stmt = (
                         select(KgEdge.id)
                         .where(

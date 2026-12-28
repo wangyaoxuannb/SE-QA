@@ -7,6 +7,8 @@ data/pdfs/*
 data/index/*
 data/logs/*
 data/tmp/*
+# 演示课件源文件体积较大（约 20MB），不进 git，另备份在桌面 SE-QA演示资料备份\
+data/demo_sources/*
 !data/pdfs/.gitkeep
 !data/index/.gitkeep
 .pytest_cache/

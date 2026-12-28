@@ -984,7 +984,13 @@ class KnowledgeBuildService:
                         )
                     )
             # 先修/顺序关系只在同一章内连，跨章连会把无关知识点串成一条链
-            if previous_unit_id is not None and (previous_chapter or "") == (chapter or ""):
+            # 同名单元会映射到同一个节点，此时不能再连"自己指向自己"的自环边
+            # （kg_edges 上有 uk_kg_edges_triple 唯一键，自环边会直接触发 1062 冲突）
+            if (
+                previous_unit_id is not None
+                and previous_unit_id != unit_node_id
+                and (previous_chapter or "") == (chapter or "")
+            ):
                 edges.append(
                     KgEdge(
                         source_id=previous_unit_id,
