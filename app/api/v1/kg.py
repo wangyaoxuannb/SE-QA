@@ -31,7 +31,7 @@ def get_node(node_id: int) -> ApiResponse[KGNodeOut]:
     """返回节点属性与度数。"""
     user = current_user()
     with unit_of_work() as (container, session):
-        node = container.kg_repo(session).get_node(node_id)
+        node = container.kg_repo(session).get(node_id)
         if node is None:
             raise NotFoundError(f"图谱节点不存在（KG node not found）: {node_id}")
         mastery_map = _mastery_map(container, session, int(user.id))
@@ -48,7 +48,7 @@ def neighbors(
     user = current_user()
     with unit_of_work() as (container, session):
         repo = container.kg_repo(session)
-        if repo.get_node(node_id) is None:
+        if repo.get(node_id) is None:
             raise NotFoundError(f"图谱节点不存在（KG node not found）: {node_id}")
         relation_value = relation.value if relation is not None else None
         nodes = repo.neighbors(node_id, relation_value, hops)

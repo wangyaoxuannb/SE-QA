@@ -521,14 +521,22 @@ se-qa/
 
 不引 CDN、不用构建工具，纯 `HTML + CSS + 原生 JS`，静态文件由 FastAPI 直接托管，离线可用。
 
-| 地址 | 页面 | 对应设计稿 |
+| 地址 | 页面 | 用到的真实接口 |
 |---|---|---|
-| `http://127.0.0.1:8000/` | 自动跳转登录页 | 图3 登录页 |
-| `/ui/index.html` | 登录（学生 / 教师 / 管理员分段，记住账号） | 图3 |
-| `/ui/console.html#/chat` | 智能问答（左气泡右引用来源面板） | 图1 |
-| `/ui/console.html#/review` | 知识单元审核（tabs + 表格 + 驳回双栏） | 图2 |
-| `/ui/console.html#/users` | 用户与角色管理（4 张统计卡 + 表格 + 分页） | 图4 |
+| `http://127.0.0.1:8000/` | 自动跳转登录页 | — |
+| `/ui/index.html` | 登录（学生 / 教师 / 管理员分段，记住账号） | `POST /auth/login` |
+| `#/chat` | 智能问答：气泡问答 + 右侧引用来源 + “查看原文” + 有用/无用反馈 | `POST /chat`(SSE)、`GET /citations/{id}`、`POST /messages/{id}/feedback` |
+| `#/sessions` | 历史会话：继续对话 / 新建 / 删除 | `GET|POST /sessions`、`DELETE /sessions/{id}` |
+| `#/quiz` | 在线测评：抽简答题 → 作答 → 提交看分 | `GET /assessment/questions`、`POST /assessment/submit` |
+| `#/dashboard` | 学情看板：薄弱知识点 / 掌握度 / 错题本 | `GET /assessment/dashboard|mastery|wrong` |
+| `#/documents` | 我的文档：上传解析 / 详情 / 解析进度 / 改信息 / 重建索引 / 删除 | `GET|POST|PATCH|DELETE /documents`、`/{id}/task`、`/{id}/reindex` |
+| `#/review` | 知识单元审核：5 种状态 tabs、通过/驳回、置失效/归档、提交审核、发布、回滚、人工修正 | `GET /knowledge/units`、`POST /units/review|state|publish|submit`、`/units/rollback`、`PATCH /units/{id}` |
+| `#/kg` | 知识图谱（MySQL 两表模拟）：按文档查子图 / 重建图谱 / 按节点查邻域 | `GET /kg/subgraph|nodes/{id}|neighbors`、`POST /kg/build` |
+| `#/users` | 用户与角色管理（仅管理员）：4 统计卡 + 列表 + 新增/编辑/重置密码/停用 | `GET|POST /users`、`/users/stats`、`PATCH /users/{id}`、`/{id}/reset-password` |
 | `/docs` | Swagger 接口文档（调试用，保留） | — |
+
+> 界面上的每个按钮都对应一个真实存在的后端接口，没有“点了没反应”的占位按钮；
+> 后端没有对应字段的展示项（如“最近登录”“提交人”“我的收藏”）一律不做。
 
 文件位置：`app/static/`（`index.html` 登录页、`console.html` 控制台外壳、`css/base.css` 设计令牌、
 `css/login.css`、`css/console.css`、`js/api.js` 请求与 SSE 封装、`js/login.js`、`js/console.js`）。
@@ -539,3 +547,4 @@ se-qa/
 
 界面截图：`文档/界面截图_登录页.png`、`文档/界面截图_智能问答.png`。
 | v1.1 | 自研前端：登录页 + 控制台（问答 / 审核 / 用户管理），新增 users 接口与 /ui 静态托管 |
+

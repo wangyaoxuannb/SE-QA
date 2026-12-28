@@ -534,3 +534,51 @@ table.data .num { color: var(--text-muted); width: 46px; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .review-detail { grid-template-columns: 1fr; }
 }
+
+/* ---------------- 键盘值表（详情弹窗、原文定位） ---------------- */
+.kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+.kv > div { display: flex; gap: 8px; font-size: 13px; line-height: 1.7; min-width: 0; }
+.kv b { color: var(--text-muted); font-weight: 600; flex: 0 0 68px; }
+.kv span { color: var(--text); word-break: break-all; }
+
+/* ---------------- 在线测评 ---------------- */
+.quiz-list { display: grid; gap: 14px; }
+.quiz-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+}
+.quiz-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.quiz-q { margin: 0 0 12px; font-size: 14px; line-height: 1.8; }
+.quiz-card .textarea { min-height: 76px; }
+
+.result-box {
+  margin-top: 16px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+}
+.result-box .score { font-size: 14px; margin-bottom: 12px; }
+.result-box .score b { font-size: 22px; color: var(--primary); margin: 0 4px; }
+
+/* ---------------- 掌握度进度条 ---------------- */
+.bar {
+  display: inline-block;
+  width: 96px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-soft);
+  vertical-align: middle;
+  margin-right: 8px;
+  overflow: hidden;
+}
+.bar i { display: block; height: 100%; background: var(--primary); border-radius: 3px; }
+
+/* ---------------- 消息底部反馈按钮组 ---------------- */
+.fb-group { margin-left: 12px; }
+.fb-group .link-btn { margin-right: 8px; }
+.fb-group .link-btn[disabled] { opacity: 0.5; cursor: default; }
