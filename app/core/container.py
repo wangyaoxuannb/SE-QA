@@ -38,6 +38,7 @@ from app.services.chat_service import ChatService
 from app.services.generation_service import GenerationService
 from app.services.knowledge_build_service import KnowledgeBuildService
 from app.services.retrieval_service import RetrievalService
+from app.services.user_service import UserService
 
 logger = logging.getLogger("seqa.container")
 
@@ -335,6 +336,10 @@ class AppContainer:
         return self._vector_repo
 
     # ---------- 服务层 ----------
+    def user_service(self, session: Session) -> Any:
+        """构造用户与角色管理服务（管理员后台使用）。"""
+        return UserService(self.user_repo(session), self.knowledge_unit_repo(session))
+
     def chat_service(self, session: Session) -> Any:
         """构造问答编排服务。"""
         return ChatService(

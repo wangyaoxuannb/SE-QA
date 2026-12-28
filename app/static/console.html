@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     SE-QA 主控制台（对应设计稿 图1 / 图2 / 图4）
+     说明：单页应用外壳：左侧导航 + 顶栏 + 右侧内容区。
+           具体页面由 js/console.js 按地址栏 hash 渲染：
+             #/chat     智能问答（图1）
+             #/sessions 历史会话
+             #/review   知识单元审核（图2）
+             #/documents 我的文档
+             #/users    用户与角色管理（图4）
+     ============================================================ -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>课程知识库问答 · 控制台</title>
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/console.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- 左侧导航 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">💬</div>
+        <div class="brand-text">
+          <b>课程知识库问答</b>
+          <span>Knowledge QA</span>
+        </div>
+      </div>
+
+      <nav id="nav"></nav>
+
+      <div class="sidebar-foot">
+        <div class="user-card">
+          <div class="avatar" id="user-avatar">学</div>
+          <div class="meta">
+            <b id="user-name">未登录</b>
+            <span id="user-role">—</span>
+          </div>
+          <button class="logout-btn" id="logout" title="退出登录">退出</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右侧主区 -->
+    <div class="main">
+      <header class="topbar">
+        <h2 id="page-title">智能问答</h2>
+        <input class="search" id="top-search" placeholder="搜索课程问题、知识单元…" />
+        <button class="ico-btn" id="btn-docs" title="接口文档 /docs">📘</button>
+        <button class="ico-btn" id="btn-refresh" title="刷新当前页面">⟳</button>
+        <div class="avatar" id="top-avatar" title="当前用户">学</div>
+      </header>
+
+      <main class="view" id="view"></main>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/console.js"></script>
+</body>
+</html>

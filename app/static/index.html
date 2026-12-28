@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     SE-QA 登录页（对应设计稿 图3）
+     说明：纯 HTML + CSS + 原生 JS，调 /api/v1/auth/login 拿 JWT，
+           登录成功跳到 console.html（主控制台）。
+     ============================================================ -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>课程知识库问答系统 · 登录</title>
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/login.css" />
+</head>
+<body>
+  <div class="login-page">
+    <!-- 左侧品牌区 -->
+    <section class="login-hero">
+      <div class="hero-inner">
+        <h1 class="hero-title">课程知识库问答系统</h1>
+        <p class="hero-sub">基于课程文档、知识单元与检索增强生成的智能问答平台</p>
+
+        <div class="hero-chips">
+          <span class="hero-chip"><i>📄</i>引用可溯源</span>
+          <span class="hero-chip"><i>👥</i>角色权限管理</span>
+          <span class="hero-chip"><i>✅</i>知识审核闭环</span>
+        </div>
+
+        <div class="hero-art">
+          <div class="book"></div>
+          <div class="nodes"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧登录卡 -->
+    <section class="login-panel">
+      <div class="login-card">
+        <h1>欢迎登录</h1>
+        <p class="login-tip">请使用学校账号登录</p>
+
+        <form id="login-form" autocomplete="off">
+          <div class="field">
+            <label for="username">账号</label>
+            <input class="input" id="username" name="username" placeholder="请输入学号 / 工号" />
+          </div>
+
+          <div class="field">
+            <label for="password">密码</label>
+            <div class="pwd-wrap">
+              <input class="input" id="password" name="password" type="password" placeholder="请输入密码" />
+              <button class="pwd-eye" type="button" id="toggle-pwd" title="显示/隐藏密码">👁</button>
+            </div>
+          </div>
+
+          <div class="login-row">
+            <label><input type="checkbox" id="remember" /> 记住我</label>
+            <a href="javascript:void(0)" onclick="alert('请联系任课教师在后台重置密码（管理员 → 用户管理 → 重置密码）')">忘记密码？</a>
+          </div>
+
+          <!-- 角色分段：只是提示用途，真正的角色以后端返回为准 -->
+          <div class="role-seg" id="role-seg">
+            <button type="button" data-role="学生" class="active">学生</button>
+            <button type="button" data-role="教师">教师</button>
+            <button type="button" data-role="管理员">管理员</button>
+          </div>
+
+          <div class="login-error" id="login-error"></div>
+
+          <button class="btn btn-primary btn-login" type="submit" id="login-btn">登 录</button>
+        </form>
+
+        <p class="login-foot">登录即表示同意《用户协议》和《隐私政策》</p>
+
+        <div class="demo-box">
+          <b>演示账号：</b>学生 <b>demo / demo123</b>　教师 <b>teacher / teacher123</b>　管理员 <b>admin / admin123</b>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/login.js"></script>
+</body>
+</html>

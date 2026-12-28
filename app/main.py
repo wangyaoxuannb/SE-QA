@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.deps import get_current_user
 from app.core.config import get_config
@@ -100,10 +100,14 @@ def register_middlewares(app: FastAPI) -> None:
 
 
 def register_routers(app: FastAPI) -> None:
-    """挂载 /api/v1 主路由与健康检查路由。"""
-    from fastapi import Depends
+    """挂载 /api/v1 主路由、健康检查路由、前端静态页面。"""
+    from pathlib import Path
 
-    from app.api.v1 import assessment, auth, chat, citations, documents, health, kg, knowledge
+    from fastapi import Depends
+    from fastapi.responses import RedirectResponse
+    from fastapi.staticfiles import StaticFiles
+
+    from app.api.v1 import assessment, auth, chat, citations, documents, health, kg, knowledge, users
 
     api_v1 = "/api/v1"
 
@@ -119,16 +123,17 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(citations.router, prefix=api_v1, dependencies=auth_dep)
     app.include_router(kg.router, prefix=api_v1, dependencies=auth_dep)
     app.include_router(assessment.router, prefix=api_v1, dependencies=auth_dep)
+    app.include_router(users.router, prefix=api_v1, dependencies=auth_dep)
+
+    # 前端页面：app/static 下的纯静态文件（HTML + CSS + 原生 JS，无构建步骤）
+    static_dir = Path(__file__).resolve().parent / "static"
+    if static_dir.is_dir():
+        app.mount("/ui", StaticFiles(directory=str(static_dir), html=True), name="ui")
 
     @app.get("/", include_in_schema=False)
-    def _root() -> dict:
-        """根路径给一句引导，避免访问 / 看到 404 以为没起来。"""
-        return {
-            "service": "SE-QA",
-            "docs": "/docs",
-            "health": f"{api_v1}/health",
-            "version": str(getattr(get_config().app, "version", "0.1.0")),
-        }
+    def _root() -> RedirectResponse:
+        """根路径直接进前端登录页，避免访问 / 看到 JSON 以为没起来。"""
+        return RedirectResponse(url="/ui/index.html")
 
 
 def register_lifecycle(app: FastAPI) -> None:
