@@ -1,0 +1,122 @@
+# ============================================================
+# SE-QA 唯一配置文件
+# 优先级：环境变量(SEQA__数据库__字段，双下划线表示层级) > 本文件 > 代码默认值
+# 敏感信息（API Key / JWT Secret）只从环境变量读取，绝不写进本文件
+# ============================================================
+
+app:
+  name: "SE-QA 软件工程课程知识库问答系统"
+  env: "dev"                      # dev / demo / prod
+  debug: true
+  version: "0.1.0"
+  cors_origins:
+    - "http://localhost:5173"
+    - "http://127.0.0.1:5173"
+
+server:
+  host: "127.0.0.1"
+  port: 8000
+  reload: true
+  request_timeout: 60
+
+database:
+  url: "mysql+pymysql://root:123456@127.0.0.1:3306/se_qa?charset=utf8mb4"
+  echo: false
+  pool_size: 5
+  max_overflow: 5
+  pool_recycle: 3600
+  pool_pre_ping: true
+
+pdf:
+  storage_dir: "./data/pdfs"
+  max_size_mb: 50
+  allow_ext: [".pdf"]
+  sync_page_limit: 50             # 50 页以内同步解析，超过转后台任务
+
+chunking:
+  chunk_size: 500
+  overlap: 80
+  min_chunk_len: 60
+  split_separators: ["\n\n", "\n", "。", "；", "！", "？", "，"]
+
+embedding:
+  provider: "hash"                # hash（零下载，默认）| bge（需 sentence-transformers）
+  dim: 512
+  batch_size: 32
+  normalize: true
+  bge_model_name: "BAAI/bge-small-zh-v1.5"
+  device: "cpu"
+
+vector:
+  backend: "faiss"                # faiss | numpy（低配兜底）
+  index_dir: "./data/index"
+  index_type: "flat_ip"
+  metric: "cosine"
+  top_k: 8
+  min_score: 0.15
+
+retrieval:
+  mode: "hybrid"                  # vector | keyword | hybrid
+  keyword_top_k: 20               # 关键词路召回数
+  vector_top_k: 20                # 向量路召回数
+  graph_top_k: 20                 # 图谱路召回数
+  fusion: "rrf"                   # rrf（默认，k=60）| weighted
+  rrf_k: 60
+  weight_vector: 0.6
+  weight_keyword: 0.4
+  rerank_top_n: 5                 # 重排后送进 Prompt 的片段数
+  candidate_limit: 50             # 融合后候选上限
+  tau: 0.58                       # 门槛阈值 τ：maxScore 低于此值拒答
+                                  # 设计说明书给的是 0.62，那是按真实交叉编码器的分数尺度定的；
+                                  # 本原型用 mock 重排（0.6×字符覆盖 + 0.4×归一化融合分），
+                                  # 分数整体偏低约 0.03~0.05，按本校课件语料标定为 0.58。
+                                  # 接入 bge-reranker 等真实重排器后应回调到 0.62。
+  min_relevant_count: 2           # 至少 2 条相关片段才作答
+  max_context_chars: 3000
+  dedup_iou_threshold: 0.8
+
+llm:
+  provider: "mock"                # mock（离线抽取式，答辩保底）| openai_compatible
+  model: "doubao-seed-1.6"
+  base_url: "https://ark.cn-beijing.volces.com/api/v3"
+  api_key_env: "LLM_API_KEY"
+  temperature: 0.2
+  max_tokens: 1024
+  max_answer_chars: 500
+  timeout: 6                      # 生成超时秒数，超时转检索摘要
+
+session:
+  max_history_turns: 3            # 只带最近 3 轮上下文
+  max_context_chars: 2000
+  max_turns_per_session: 20
+  max_sessions_per_user: 100
+
+cache:
+  backend: "memory"               # memory（dict + TTL）| redis
+  default_ttl: 300
+  redis:
+    host: "127.0.0.1"
+    port: 6379
+    db: 0
+    password: null
+    max_connections: 10
+
+kg:
+  enabled: true
+  build_mode: "rule"              # rule（正则+词表）| llm
+  max_hops: 2
+  max_nodes_per_query: 50
+
+auth:
+  enabled: true                   # demo 可关，关闭后所有请求视为 demo 用户
+  secret_key_env: "JWT_SECRET"
+  algorithm: "HS256"
+  access_token_expire_minutes: 480
+  allow_register: true
+
+logging:
+  level: "INFO"
+  dir: "./data/logs"
+  json_format: false
+  slow_query_ms: 1000
+  mask_sensitive: true

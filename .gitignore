@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+data/pdfs/*
+data/index/*
+data/logs/*
+data/tmp/*
+!data/pdfs/.gitkeep
+!data/index/.gitkeep
+.pytest_cache/
+.idea/
+.vscode/

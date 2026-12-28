@@ -1,0 +1,57 @@
+# ============================================================
+# SE-QA 依赖清单（课程作业原型，单机、无 Docker）
+#
+# 用法（任意 3.10 ~ 3.13 都能装）：
+#     python -m pip install -r requirements.txt
+#
+# 说明：这里故意用「范围版本」而不是死版本号。
+#   死版本号 numpy==1.26.4 在 Python 3.13 上没有轮子，
+#   会报 Could not find a version that satisfies the requirement numpy==1.26.4。
+#   如果老师要求「必须 Python 3.10 + 精确版本」，请改用同目录下的
+#   requirements-py310.lock.txt（那份是答辩/文档里写的锁定版本）。
+#
+# 说明：bcrypt / python-jose 属于可选加固；缺了 app/core/security.py 会
+#       自动降级为 PBKDF2 口令哈希 + demo 令牌，演示照样能跑。
+# ============================================================
+
+# ---------- Web 框架 ----------
+# 上限写死一点：这套代码是在 fastapi 0.115 上跑通的，避免 pip 顺手升到不兼容的新大版本
+fastapi>=0.115,<0.120
+uvicorn>=0.32,<0.36
+python-multipart>=0.0.17
+pydantic>=2.9,<3
+pydantic-settings>=2.6,<3
+PyYAML>=6.0
+
+# ---------- 数据库 ----------
+SQLAlchemy>=2.0.36,<2.1
+PyMySQL>=1.1.1
+
+# ---------- 向量检索（CPU） ----------
+# faiss-cpu 官方轮子自带 numpy 依赖，这里只给下限，让 pip 自己挑能装上的版本
+faiss-cpu>=1.9
+numpy>=1.26
+
+# ---------- 中文处理 ----------
+jieba>=0.42.1
+
+# ---------- 文档解析 ----------
+pypdf>=5.1
+
+# ---------- 鉴权（可选，缺了自动降级） ----------
+cryptography>=43.0
+python-jose[cryptography]>=3.3
+passlib[bcrypt]>=1.7.4
+bcrypt>=4.0,<5
+
+# ---------- HTTP 客户端 ----------
+httpx>=0.27,<0.29
+
+# ---------- 测试 ----------
+pytest>=8.3
+pytest-asyncio>=0.24,<1.0
+
+# ================= 可选（按需手动装） =================
+# rank-bm25>=0.2.2
+# redis>=5.1
+# sentence-transformers>=3.2
