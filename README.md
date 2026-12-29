@@ -9,7 +9,42 @@
 
 ---
 
-## 1. 架构与技术栈
+## 0. 托管到 GitHub / 从 GitHub 克隆后怎么跑
+
+**本机已是一个完整的 git 仓库**（`main` 分支 + 版本 tag：`v1.0-backend` … `v1.7-grounding`），
+已忽略 `.env`、`data/pdfs/*`、`data/index/*`、`data/logs/*`、`__pycache__`，只提交源码与文档
+（**317 个文件、约 0.9 MB**，不含课件 PDF 与向量索引）。
+
+推送（二选一）：
+
+1. **双击 `推送GitHub.bat`**：先在 GitHub 网页新建一个**空的私有仓库**（不要勾 README/.gitignore），
+   把仓库地址粘进脚本窗口，脚本会自动 `remote add` → `push main` → `push --tags`；
+   首次推送会要求凭据，密码处填 **Personal Access Token**（classic，勾 `repo` 权限）。
+2. 命令行等价写法：
+
+```powershell
+cd "项目目录"
+git remote add origin https://github.com/<你的账号>/<仓库名>.git
+git push -u origin main
+git push origin --tags
+```
+
+**克隆到新机器后，四步跑起来**（课件 PDF 与索引不在仓库里，需要重新导入）：
+
+```powershell
+git clone https://github.com/<你的账号>/<仓库名>.git
+cd <仓库名>
+python -m venv venv; .\venv\Scripts\activate
+pip install -r requirements.txt
+# 1) 建库建表  2) 放课件 PDF 到 data/pdfs  3) 解析入库  4) 建向量索引  5) 启动
+python scripts\init_db.py
+python scripts\build_index.py
+python run.py            # 打开 http://127.0.0.1:8000/ui/index.html
+```
+
+> `.env.example` 复制成 `.env` 后再填 `LLM_API_KEY`；不填也能跑（自动回退 mock）。
+
+---
 
 ```
 app/api          应用层：路由、鉴权、参数校验、SSE 封装       ← 只做协议转换，不写业务
